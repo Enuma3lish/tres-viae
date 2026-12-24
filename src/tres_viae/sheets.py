@@ -16,9 +16,10 @@ from pydantic import TypeAdapter, ValidationError
 from requests import RequestException
 
 from .calibration import Ledger, State
+from .continuity import score_at
 from .local_google import local_sheets_credentials
 from .market import exchange_zone, symbol_for
-from .models import CONTEXT_VERSION, Analysis, Personality, Result
+from .models import CONTEXT_VERSION, CONTINUATION_THRESHOLD, Analysis, Personality, Result
 
 SCOPE = "https://www.googleapis.com/auth/spreadsheets"
 HEADERS = {
@@ -106,6 +107,25 @@ def row_data(values: list) -> dict:
             cell = {"stringValue": str(value)}
         cells.append({"userEnteredValue": cell})
     return {"values": cells}
+
+
+def conclusion_note(analysis: Analysis) -> str:
+    score = score_at(analysis, 7)
+    decision = "可供隔日及週分析參考" if score > CONTINUATION_THRESHOLD else "未超過門檻，不延續"
+    lines = [f"本日結論｜7 天信心指數 {score:.2f}，{decision}"]
+    for f in analysis.forecasts:
+        if f.days == 7:
+            continue
+        label = "上週" if f.days == 30 else "上月"
+        note = f.period_conclusion
+        if note:
+            lines.append(
+                f"{label}結論｜{note.start} 至 {note.end}（{len(note.source_dates)} 筆來源）\n"
+                f"期末 {f.days} 天信心指數 {note.confidence_index:.2f}\n{note.summary}"
+            )
+        else:
+            lines.append(f"{label}沒有符合延續條件的結論")
+    return "\n\n".join(lines)
 
 
 class Sheets:
@@ -320,18 +340,21 @@ class Sheets:
             f"/values/'{name}'!A2:Z", params={"valueRenderOption": "UNFORMATTED_VALUE"}
         ).get("values", [])
 
-    def _append(self, **tables):
-        ops = [
-            {
-                "appendCells": {
-                    "sheetId": self.ids[name],
-                    "rows": [row_data(row) for row in rows],
-                    "fields": "userEnteredValue",
-                }
+    def _append(self, *, conclusion_note: str | None = None, **tables):
+        ops = []
+        for name, rows in tables.items():
+            if not rows:
+                continue
+            append = {
+                "sheetId": self.ids[name],
+                "rows": [row_data(row) for row in rows],
+                "fields": "userEnteredValue",
             }
-            for name, rows in tables.items()
-            if rows
-        ]
+            if name == "AnalysisHistory" and conclusion_note:
+                column = HEADERS[name].index("daily_conclusion")
+                append["rows"][0]["values"][column]["note"] = conclusion_note
+                append["fields"] = "userEnteredValue,note"
+            ops.append({"appendCells": append})
         if ops:
             self._request(requests=ops)
 
@@ -375,6 +398,7 @@ class Sheets:
         if data["profitability"] is not None:
             data["profitability"] = json.dumps(data["profitability"], ensure_ascii=False)
         self._append(
+            conclusion_note=conclusion_note(analysis),
             AnalysisHistory=[[data[col] for col in HEADERS["AnalysisHistory"]]],
             ConfidenceHistory=[
                 [

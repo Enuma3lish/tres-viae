@@ -3,7 +3,7 @@
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from itertools import permutations
 from statistics import correlation, fmean, median, pstdev
@@ -149,6 +149,7 @@ class Context:
     feedback: list[dict]
     sources: dict[int, list[UUID]]
     counts: dict[int, int]
+    history: list[Analysis] = field(default_factory=list)
 
 
 def _unique(items: Iterable, key):
@@ -249,6 +250,7 @@ class Ledger:
     ):
         self.now = now
         self.model = model
+        self.analyses = analyses
         self.groups = collect(analyses, scores, results, model, now)
         self.states = {}
         for state in _unique(
@@ -283,7 +285,14 @@ class Ledger:
             else:
                 report["status"] = "insufficient" if recent else "pending"
             feedback.append(report)
-        return Context(states, feedback, sources, counts)
+        # The Sheets batch already contains these analyses. Never fetch an extra table
+        # or send raw ledger rows to the model for calendar summaries.
+        # Two calendar months plus the leading partial week and DST margin.
+        cutoff = self.now - timedelta(days=70)
+        history = [
+            a for a in self.analyses if a.symbol == symbol and cutoff <= a.created_at < self.now
+        ]
+        return Context(states, feedback, sources, counts, history)
 
     def reviews(self) -> list[State]:
         today = self.now.astimezone(TAIPEI).date()

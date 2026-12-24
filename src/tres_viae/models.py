@@ -22,12 +22,14 @@ Period = Literal["5d", "1mo", "3mo", "6mo", "1y", "2y"]
 Personality = Literal["悲觀", "中性", "樂觀"]
 Days = Literal[7, 30, 90]
 HORIZONS = (7, 30, 90)
+CONTINUATION_THRESHOLD = 90
 Price = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 Score = Annotated[int, Field(ge=0, le=100)]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 CONTEXT_VERSION = "daily-v2"
 CONFIDENCE_LABEL = "\n信心指數（滿分 100，非命中率）"
 Conclusion = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+PeriodText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Change = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=250)]
 NextCheck = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
@@ -78,6 +80,8 @@ class Scenario(BaseModel):
 
 
 class Research(BaseModel):
+    weekly_conclusion: PeriodText | None = None
+    monthly_conclusion: PeriodText | None = None
     daily_conclusion: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=280)
     ]
@@ -134,6 +138,37 @@ class CalibrationStamp(BaseModel):
     weight_change: float | None = None
 
 
+class PeriodConclusion(BaseModel):
+    """A completed calendar period. Dates, scores and provenance come from the backend."""
+
+    start: date
+    end: date
+    score_analysis_id: UUID
+    confidence_index: float = Field(gt=CONTINUATION_THRESHOLD, le=100)
+    source_dates: list[date] = Field(min_length=1, max_length=7)
+    summary: PeriodText
+
+    @model_validator(mode="after")
+    def check_sources(self) -> Self:
+        if self.source_dates != sorted(set(self.source_dates)) or not all(
+            self.start <= d <= self.end for d in self.source_dates
+        ):
+            raise ValueError("Invalid period sources")
+        return self
+
+    def matches(self, days: int, on: date) -> bool:
+        if days == 30:
+            end = on - timedelta(days=on.weekday() + 1)
+            return self.end == end and self.start == end - timedelta(days=6)
+        end = on.replace(day=1) - timedelta(days=1)
+        return (
+            days == 90
+            and self.end == end
+            and self.start == end.replace(day=1)
+            and all(d.weekday() == 6 for d in self.source_dates)
+        )
+
+
 class Forecast(Scenario):
     due_date: date
     focus_price: Price
@@ -141,6 +176,7 @@ class Forecast(Scenario):
     confidence_index: float = Field(ge=0, le=100)
     confidence_change: float | None = Field(default=None, ge=-100, le=100)
     calibration: CalibrationStamp | None = None
+    period_conclusion: PeriodConclusion | None = None
 
     @property
     def components(self) -> tuple[int, int, int]:
@@ -202,6 +238,10 @@ class Analysis(BaseModel):
         if sorted(f.days for f in self.forecasts) != list(HORIZONS):
             raise ValueError("Incomplete analysis")
         for forecast in self.forecasts:
+            if forecast.period_conclusion and not forecast.period_conclusion.matches(
+                forecast.days, self.created_at.date()
+            ):
+                raise ValueError("Conclusion does not match the preceding calendar period")
             if forecast.due_date != self.created_at.date() + timedelta(days=forecast.days):
                 raise ValueError("Wrong forecast date")
             if self.has_context:

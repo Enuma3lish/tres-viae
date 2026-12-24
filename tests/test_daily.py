@@ -11,8 +11,12 @@ from tres_viae.models import Analysis
 from tres_viae.research import analyze
 
 
-def test_previous_context_is_bounded_and_confidence_is_recomputed(analysis, market, gemini):
+def test_previous_context_is_bounded_and_confidence_is_recomputed(market, gemini):
     original = gemini.research.return_value.daily_conclusion
+    weekly = next(s for s in gemini.research.return_value.scenarios if s.days == 7)
+    weekly.fundamentals, weekly.trend = 95, 90
+    analysis = analyze(market, gemini, "2330.TW", "樂觀", now=datetime(2026, 1, 2, 18, tzinfo=UTC))
+    weekly.fundamentals = 80
     for row in gemini.research.return_value.scenarios:
         row.trend = {7: 54, 30: 60, 90: 75}[row.days]
     day2 = analyze(
@@ -30,8 +34,8 @@ def test_previous_context_is_bounded_and_confidence_is_recomputed(analysis, mark
         "next_check": analysis.next_check,
     }
     assert [f.confidence_index for f in day2.forecasts] == [78, 80, 85]
-    assert [f.confidence_change for f in day2.forecasts] == [-2, 0, 5]
-    assert "7 日 78.00（-2.00）" in day2.daily_conclusion
+    assert [f.confidence_change for f in day2.forecasts] == [-17, 0, 5]
+    assert "7 日 78.00（-17.00）" in day2.daily_conclusion
     assert "90 日 85.00（+5.00）" in day2.daily_conclusion
     assert day2.forecasts[0].due_date == analysis.forecasts[0].due_date + timedelta(days=1)
     assert all(f.confidence_change is None for f in analysis.forecasts)
@@ -40,11 +44,11 @@ def test_previous_context_is_bounded_and_confidence_is_recomputed(analysis, mark
         gemini,
         analysis.symbol,
         "樂觀",
-        now=analysis.created_at + timedelta(days=3),
+        now=analysis.created_at + timedelta(days=2),
         previous=day2,
     )
     assert day3.previous_analysis_id == day2.id
-    assert gemini.research.call_args.args[0]["previous_conclusion"]["daily_conclusion"] == original
+    assert gemini.research.call_args.args[0]["previous_conclusion"] is None
     assert all(f.confidence_change == 0 for f in day3.forecasts)
     assert gemini.research.call_count == 3
 

@@ -7,11 +7,13 @@ from uuid import UUID, uuid4
 from fastmcp.exceptions import ToolError
 
 from .calibration import Context, Ledger
+from .continuity import calendar_periods, daily_text, score_at
 from .gemini import Gemini
 from .indicators import describe_profitability, profitability, support
 from .market import YahooMarket, exchange_zone
 from .models import (
     CONTEXT_VERSION,
+    CONTINUATION_THRESHOLD,
     Analysis,
     AnalysisView,
     Forecast,
@@ -48,11 +50,11 @@ def prior_context(
     quoted_day = previous.quoted_at.astimezone(local).date()
     if any(c.split and quoted_day < c.date <= created.date() for c in history.candles):
         return None, "期間發生拆股或併股"
+    if created.date() - day != timedelta(days=1) or score_at(previous, 7) <= CONTINUATION_THRESHOLD:
+        return None, ""
     return {
         "date": day.isoformat(),
-        "daily_conclusion": previous.daily_conclusion.removesuffix(
-            confidence_line(previous.forecasts)
-        ),
+        "daily_conclusion": daily_text(previous),
         "next_check": previous.next_check,
     }, ""
 
@@ -93,6 +95,10 @@ def analyze(
     levels = support(history, created.date())
     profits = profitability(statements, created.date())
     calibration = calibration or Ledger([], [], [], [], gemini.model, created).context(symbol)
+    records = calibration.history
+    if previous and not any(a.id == previous.id for a in records):
+        records = [*records, previous]
+    periods = calendar_periods(records, created, history)
     # Keep the prompt bounded even when a provider supplies a full annual report.
     if profile.get("longBusinessSummary"):
         profile["longBusinessSummary"] = profile["longBusinessSummary"][:4000]
@@ -126,6 +132,8 @@ def analyze(
         {
             "analysis_date": created.date().isoformat(),
             "previous_conclusion": context,
+            "previous_week": periods[30].prompt() if 30 in periods else None,
+            "previous_month": periods[90].prompt() if 90 in periods else None,
             "verified_feedback": calibration.feedback,
             "price_support": {
                 k: v.isoformat() if isinstance(v, date) else v for k, v in levels.items()
@@ -138,7 +146,9 @@ def analyze(
             "prices": summarize(history),
         }
     )
-    priors = {f.days: f for f in previous.forecasts} if previous and context else {}
+    # The numeric comparison remains independent of the text admission threshold.
+    priors = {f.days: f for f in previous.forecasts} if previous and not reset_reason else {}
+    summaries = {30: output.weekly_conclusion, 90: output.monthly_conclusion}
     forecasts = []
     for s in sorted(output.scenarios, key=lambda s: s.days):
         focus = {"悲觀": s.bear, "中性": s.base, "樂觀": s.bull}[personality]
@@ -159,6 +169,9 @@ def analyze(
                 completeness=completeness,
                 confidence_index=confidence,
                 calibration=stamp,
+                period_conclusion=periods[s.days].finish(summaries[s.days])
+                if s.days in periods
+                else None,
                 confidence_change=round(confidence - priors[s.days].confidence_index, 2)
                 if priors
                 else None,
@@ -179,7 +192,7 @@ def analyze(
             f"{reset_reason}，重新建立基準。" if reset_reason else output.change_summary
         ),
         next_check=output.next_check,
-        previous_analysis_id=previous.id if context and previous else None,
+        previous_analysis_id=previous.id if priors else None,
         context_version=CONTEXT_VERSION,
         model=gemini.model,
         price=quote.price,

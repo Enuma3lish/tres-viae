@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import Mock
 from uuid import uuid4
@@ -6,7 +7,8 @@ import pytest
 from fastmcp.exceptions import ToolError
 from requests import HTTPError
 
-from tres_viae.research import score
+from tres_viae import server
+from tres_viae.research import analyze, score
 from tres_viae.sheets import HEADERS, LEGACY_HEADER, Sheets
 
 
@@ -96,6 +98,55 @@ def test_save_and_read_analysis(store, analysis):
     result = store._request.call_args.kwargs["requests"][0]["appendCells"]["rows"][0]
     store._request.return_value = {"values": [values(result)]}
     assert store.completed() == {(analysis.id, 7)}
+
+
+def test_calendar_rollover_through_mcp_backend_and_sheet_rows(store, market, gemini, monkeypatch):
+    sunday = datetime(2026, 5, 31, 6, tzinfo=UTC)
+    for s in gemini.research.return_value.scenarios:
+        s.fundamentals, s.trend = 95, 90
+    market.price.return_value.quoted_at = sunday
+    previous = analyze(market, gemini, "2330.TW", "中性", now=sunday)
+    store.save(previous)
+    first = values(store._request.call_args.kwargs["requests"][0]["appendCells"]["rows"][0])
+    gemini.reset_mock()
+    gemini.research.return_value.weekly_conclusion = "週摘要"
+    gemini.research.return_value.monthly_conclusion = "月摘要"
+    monkeypatch.setattr(server, "Sheets", lambda: nullcontext(store))
+    monkeypatch.setattr(server, "market", market)
+    monkeypatch.setattr(server, "gemini", gemini)
+
+    def load(rows, *, reuse=False):
+        meta, batch = headers(store)
+        index = {"values": [r[:3] for r in rows]}
+        batch["valueRanges"].extend([index, {}])
+        responses = [meta, batch, {"values": [rows[-1]]}]
+        if not reuse:
+            responses.extend([{"valueRanges": [{"values": rows}, {}, {}, {}]}, index, {}])
+        store._request.side_effect = responses
+
+    load([first])
+    monday = sunday + timedelta(days=1)
+    result = server.daily_analysis("2330.TW", now=monday)
+    assert not result.reused and result.previous_analysis_id == previous.id
+    history, scores = [op["appendCells"] for op in store._request.call_args.kwargs["requests"]]
+    assert len(scores["rows"]) == 3 and history["fields"] == "userEnteredValue,note"
+    note = history["rows"][0]["values"][9]["note"]
+    assert "週摘要" in note and "月摘要" in note and "期末 90 天信心指數 95.00" in note
+    second = values(history["rows"][0])
+    assert len(second) == len(HEADERS["AnalysisHistory"]) == 21
+    load([first, second], reuse=True)
+    hit = server.daily_analysis("2330.TW", now=monday + timedelta(hours=1))
+    assert hit.reused and hit.forecasts == result.forecasts
+    gemini.research.assert_called_once()
+    load([first, second])
+    gemini.research.return_value.weekly_conclusion = None
+    gemini.research.return_value.monthly_conclusion = None
+    later = server.daily_analysis("2330.TW", now=monday + timedelta(days=1))
+    prompt = gemini.research.call_args.args[0]
+    assert prompt["previous_week"]["summary"] == "週摘要"
+    assert prompt["previous_month"]["summary"] == "月摘要"
+    assert later.forecasts[2].period_conclusion == result.forecasts[2].period_conclusion
+    assert gemini.research.call_count == 2
 
 
 def headers(store, legacy=False):

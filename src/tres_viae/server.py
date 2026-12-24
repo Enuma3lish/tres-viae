@@ -98,7 +98,7 @@ def daily_analysis(
             if analysis not in store.history(symbol):
                 raise
         print(
-            "Daily analysis: continued"
+            "Daily analysis: compared"
             if analysis.previous_analysis_id
             else "Daily analysis: baseline",
             flush=True,
@@ -112,7 +112,8 @@ def analyze_stock(
 ) -> AnalysisView:
     """Reuse the exchange day's analysis, price, 20/60-session lows and profitability.
 
-    New analyses review the last conclusion and verified feedback for each horizon.
+    New analyses review eligible prior-day, week and month conclusions (scores > 90)
+    and verified feedback. See period_conclusion on the 30 and 90 day forecasts.
     force_refresh creates another paid forecast. Check quoted_at for freshness. Changing
     personality only changes displayed focus prices on reuse. 悲觀=bear, 中性=base, 樂觀=bull.
     """

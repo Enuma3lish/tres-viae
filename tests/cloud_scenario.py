@@ -77,6 +77,10 @@ def run():
         for offset in (140, 133, 126, 119, 112, 105, 1):
             when = today - timedelta(days=offset)
             setup_prices(when)
+            if offset == 1:
+                # Only yesterday's 7-day conclusion clears the text threshold.
+                mock.research.return_value.scenarios[0].fundamentals = 95
+                mock.research.return_value.scenarios[0].trend = 90
             prior = analyze(market, mock, symbol, "中性", now=when)
             store.save(prior)
     setup_prices(today)
