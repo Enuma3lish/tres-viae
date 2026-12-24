@@ -1,0 +1,11 @@
+*
+!Dockerfile
+!.dockerignore
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+src/*
+!src/tres_viae/
+src/tres_viae/*
+!src/tres_viae/*.py

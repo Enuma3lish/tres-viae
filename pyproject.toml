@@ -1,0 +1,37 @@
+[project]
+name = "tres-viae"
+version = "0.1.0"
+description = "MCP tools for US and Taiwan equity research"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastmcp>=3.0,<4",
+    "google-auth[requests]>=2.40,<3",
+    "google-genai>=1.50,<3",
+    "pydantic>=2.11,<3",
+    "requests>=2.32,<3",
+    "yfinance>=1.0,<2",
+]
+
+[project.scripts]
+tres-viae = "tres_viae.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.12,<1"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "README.md" }, { file = "src/**/*.py" }]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

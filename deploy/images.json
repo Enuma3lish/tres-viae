@@ -1,0 +1,12 @@
+[
+  {
+    "name": "expire-server-builds",
+    "action": {"type": "Delete"},
+    "condition": {"tagState": "any", "packageNamePrefixes": ["server"], "olderThan": "14d"}
+  },
+  {
+    "name": "keep-recent-server-builds",
+    "action": {"type": "Keep"},
+    "mostRecentVersions": {"packageNamePrefixes": ["server"], "keepCount": 3}
+  }
+]
