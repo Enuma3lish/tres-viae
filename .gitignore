@@ -8,6 +8,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+gha-creds-*.json
 *.pem
 *credentials*.json
 *service-account*.json

@@ -1,0 +1,48 @@
+name: Release Tres Viae
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: tres-viae-production
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository_id == '1498810495' && github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          version: '575.0.1'
+      - id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: tres-viae
+          workload_identity_provider: projects/444569907641/locations/global/workloadIdentityPools/tres-viae-github/providers/github-main
+          service_account: tres-viae-ci@tres-viae.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_lifetime: 1200s
+      - name: Test and deploy the pushed commit in Cloud Build
+        env:
+          CLOUDSDK_AUTH_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          gcloud builds submit https://github.com/Enuma3lish/tres-viae.git \
+            --project=tres-viae --region=asia-east1 --config=deploy/release.yaml \
+            --git-source-revision="$GITHUB_SHA" --substitutions="_REVISION=$GITHUB_SHA" \
+            --service-account=projects/tres-viae/serviceAccounts/tres-viae-release@tres-viae.iam.gserviceaccount.com \
+            --suppress-logs --polling-interval=10 --quiet

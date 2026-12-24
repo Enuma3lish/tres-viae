@@ -1,0 +1,37 @@
+# Only the GitHub main workflow submits this config. No application secrets are build inputs.
+timeout: 900s
+queueTtl: 180s
+options:
+  logging: CLOUD_LOGGING_ONLY
+tags: ['tres-viae-release', 'git-${_REVISION}']
+steps:
+  - id: test-environment
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '-f', 'deploy/test.Dockerfile', '-t', 'tv-check', '.']
+  - id: lint-and-test
+    name: gcr.io/cloud-builders/docker
+    args: ['run', '--rm', '--network=none', '--read-only', '--tmpfs', '/tmp:rw,size=128m',
+           '-v', '/workspace:/work:ro', 'tv-check']
+  - id: build-server
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '--label', 'org.opencontainers.image.revision=${_REVISION}',
+           '-t', 'asia-east1-docker.pkg.dev/$PROJECT_ID/tres-viae/server:${_REVISION}-$BUILD_ID', '.']
+  - id: smoke-test-container
+    name: gcr.io/cloud-builders/docker
+    args: ['run', '--rm', '--network=none', '--entrypoint', 'python',
+           'asia-east1-docker.pkg.dev/$PROJECT_ID/tres-viae/server:${_REVISION}-$BUILD_ID',
+           '-c', 'from tres_viae.server import mcp, run_evaluation; assert mcp and callable(run_evaluation)']
+  - id: publish
+    name: gcr.io/cloud-builders/docker
+    args: ['push', 'asia-east1-docker.pkg.dev/$PROJECT_ID/tres-viae/server:${_REVISION}-$BUILD_ID']
+  - id: check-main
+    name: gcr.io/cloud-builders/git
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        git ls-remote --exit-code https://github.com/Enuma3lish/tres-viae.git refs/heads/main > /workspace/main-ref
+  - id: deploy-and-verify
+    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:575.0.1-slim
+    entrypoint: python3
+    args: ['deploy/rollout.py', '${_REVISION}', '$BUILD_ID']

@@ -4,6 +4,8 @@
 
 ## 連線至已部署的 Cloud Run
 
+推送到 `main` 後，[GitHub Actions](https://github.com/Enuma3lish/tres-viae/actions/workflows/release.yml) 會以短效身分啟動 Cloud Build。測試通過後，以同一映像更新 MCP 服務及每日驗證 Job。詳見[發布流程、權限與回復方式](docs/ci-cd.md)。
+
 在已設定專用 gcloud 帳號和 `.env` 的電腦上，從專案目錄執行 `bash deploy/cloud.sh proxy`，把本機 MCP 用戶端的 Streamable HTTP URL 設為 `http://127.0.0.1:18080/mcp`。使用完畢按 Ctrl+C。用 `bash deploy/cloud.sh status` 檢查服務和每日驗證結果。
 
 台北時間每日 15:15 驗證到期預測，在各期檢查日評估校準效果，全程不呼叫 Gemini。付費工具每個程序合計限每分鐘 5 次、每小時 20 次。重新查看既有分析可直接使用 `get_analysis_history`。詳見 [IAM、成本與維運](docs/google-setup.md)。
