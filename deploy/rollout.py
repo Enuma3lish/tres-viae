@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import sys
+from fnmatch import fnmatchcase
 from pathlib import Path
 from uuid import UUID
 
@@ -11,6 +12,30 @@ PROJECT = "tres-viae"
 REGION = "asia-east1"
 REPO = f"{REGION}-docker.pkg.dev/{PROJECT}/{PROJECT}/server"
 TARGETS = {"jobs": "tres-viae-evaluate", "services": PROJECT}
+RELEASE_PATHS = (
+    "src/**",
+    "tests/**",
+    "deploy/**",
+    ".github/workflows/**",
+    ".github/actions/**",
+    "Dockerfile",
+    ".dockerignore",
+    ".gcloudignore",
+    ".python-version",
+    ".env.example",
+    "pyproject.toml",
+    "uv.lock",
+)
+
+
+def affects_release(changes: bytes) -> bool:
+    """Match the workflow's exact paths and recursive directory prefixes."""
+    return any(
+        fnmatchcase(path.decode(errors="surrogateescape"), pattern)
+        for path in changes.split(b"\0")
+        if path
+        for pattern in RELEASE_PATHS
+    )
 
 
 def gcloud(*args):
@@ -109,8 +134,10 @@ def main(revision, build_id):
     if ref != "refs/heads/main" or not re.fullmatch("[0-9a-f]{40}", head):
         raise ValueError("Missing main branch head")
     if head != revision:
-        print("A newer commit is on main. Skipping deployment of this superseded version.")
-        return
+        if affects_release(Path("main-changes").read_bytes()):
+            print("Newer release inputs on main. Skipping this superseded version.")
+            return
+        print(f"Main advanced to {head} without changing release inputs. Continuing.")
     digest = gcloud(
         "artifacts",
         "docker",

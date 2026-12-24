@@ -2,6 +2,20 @@ name: Release Tres Viae
 on:
   push:
     branches: [main]
+    # Keep this list aligned with the pre-deployment comparison in deploy/rollout.py.
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'deploy/**'
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.gcloudignore'
+      - '.python-version'
+      - '.env.example'
+      - 'pyproject.toml'
+      - 'uv.lock'
 
 permissions:
   contents: read

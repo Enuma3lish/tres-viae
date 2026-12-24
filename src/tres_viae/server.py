@@ -76,7 +76,7 @@ def daily_analysis(
         store.prepare(preload_daily=True)
         chosen = personality or store.default_personality()
         started = now or datetime.now(UTC)
-        today, previous = store.daily_rows(symbol, started)
+        today, previous = store.daily_rows(symbol, started, force_refresh=force_refresh)
         if today and today.has_context and not force_refresh:
             print("Daily analysis: Sheets hit", flush=True)
             return present(today, chosen, reused=True)
@@ -87,9 +87,10 @@ def daily_analysis(
         checked = now or datetime.now(UTC)
         if checked.astimezone(exchange_zone(symbol)).date() != analysis.created_at.date():
             raise ToolError("The exchange date changed during analysis. Retry for the new day.")
-        latest, _ = store.daily_rows(symbol, checked)
-        if latest and latest.has_context and not force_refresh:
-            return present(latest, chosen, reused=True)
+        if not force_refresh:
+            latest, _ = store.daily_rows(symbol, checked, recheck=True)
+            if latest and latest.has_context:
+                return present(latest, chosen, reused=True)
         try:
             store.save(analysis)
         except ToolError:

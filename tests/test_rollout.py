@@ -4,6 +4,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+import yaml
 
 spec = spec_from_file_location("rollout", Path(__file__).parents[1] / "deploy" / "rollout.py")
 release = module_from_spec(spec)
@@ -102,7 +103,49 @@ def test_refuse_public_service_before_any_change(resources, monkeypatch):
 def test_superseded_commit_never_deploys(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     Path("main-ref").write_text("a" * 40 + "\trefs/heads/main\n")
+    Path("main-changes").write_bytes(b"README.md\0src/tres_viae/server.py\0")
     mock = Mock()
     monkeypatch.setattr(release, "gcloud", mock)
     release.main("b" * 40, str(uuid4()))
     mock.assert_not_called()
+
+
+def test_workflow_and_deploy_guard_cover_the_same_inputs():
+    root = Path(__file__).parents[1]
+    workflow = yaml.load(
+        (root / ".github/workflows/release.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    assert workflow["on"] == {"push": {"branches": ["main"], "paths": list(release.RELEASE_PATHS)}}
+
+
+@pytest.mark.parametrize(
+    "files,expected",
+    [
+        (["README.md"], False),
+        (["docs/cache-design.md", "docs/guide/setup.md", "README.md"], False),
+        (["LICENSE", ".gitignore"], False),
+        (["docs/notes.md", "src/tres_viae/server.py"], True),
+        (["README.md", "deploy/release.yaml"], True),
+        ([".github/workflows/release.yml"], True),
+        ([".github/actions/example/action.yml"], True),
+        (["tests/test_daily.py"], True),
+        (["pyproject.toml"], True),
+        (["Dockerfile"], True),
+        (["uv.lock"], True),
+        ([".dockerignore"], True),
+    ],
+)
+def test_release_paths(files, expected):
+    changes = b"".join(name.encode() + b"\0" for name in files)
+    assert release.affects_release(changes) is expected
+
+
+def test_following_docs_push_does_not_suppress_in_flight_release(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path("main-ref").write_text("a" * 40 + "\trefs/heads/main\n")
+    Path("main-changes").write_bytes(b"docs/guide.md\0README.md\0")
+    deploy = Mock()
+    monkeypatch.setattr(release, "rollout", deploy)
+    monkeypatch.setattr(release, "gcloud", Mock(return_value=NEW.split("@")[1]))
+    release.main("b" * 40, str(uuid4()))
+    deploy.assert_called_once_with(NEW)

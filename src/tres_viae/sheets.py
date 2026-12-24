@@ -422,8 +422,10 @@ class Sheets:
             data["profitability"] = json.loads(data["profitability"])
         return Analysis.model_validate(data)
 
-    def daily_rows(self, symbol: str, now: datetime) -> tuple[Analysis | None, Analysis | None]:
-        """Read only the small index and at most two full rows. Do not rely on sheet order."""
+    def daily_rows(
+        self, symbol: str, now: datetime, *, force_refresh: bool = False, recheck: bool = False
+    ) -> tuple[Analysis | None, Analysis | None]:
+        """Look up today's reusable analysis or the prior row needed for generation."""
         if not self.cache_ready:
             raise ToolError("Run tres-viae migrate-cache before generating a daily analysis.")
         local = exchange_zone(symbol)
@@ -449,25 +451,26 @@ class Sheets:
             candidate = (created, str(row[0]), number)
             if current not in selected or candidate > selected[current]:
                 selected[current] = candidate
-        if not selected:
-            return None, None
-        blocks = self._request(
-            "/values:batchGet",
-            params={
-                "ranges": [f"'AnalysisHistory'!A{n}:U{n}" for _, _, n in selected.values()],
-                "valueRenderOption": "UNFORMATTED_VALUE",
-            },
-        )["valueRanges"]
-        found = {}
-        for (current, (stamp, key, _)), block in zip(selected.items(), blocks, strict=True):
-            rows = block.get("values", [])
+
+        def read(current: bool) -> Analysis | None:
+            if current not in selected:
+                return None
+            stamp, key, n = selected[current]
+            rows = self._request(
+                f"/values/'AnalysisHistory'!A{n}:U{n}",
+                params={"valueRenderOption": "UNFORMATTED_VALUE"},
+            ).get("values", [])
             if not rows or rows[0][:2] != [key, symbol]:
                 raise ToolError("AnalysisHistory changed during lookup. Retry.")
             analysis = self._analysis(rows[0])
             if analysis.created_at != stamp:
                 raise ToolError("Analysis timestamp changed during lookup. Retry.")
-            found[current] = analysis
-        return found.get(True), found.get(False)
+            return analysis
+
+        current = None if force_refresh else read(True)
+        if recheck or (current and current.has_context):
+            return current, None
+        return current, read(False)
 
     def history(self, symbol: str | None = None, limit: int | None = None) -> list[Analysis]:
         items = []

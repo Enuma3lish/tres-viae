@@ -125,6 +125,37 @@ def test_competing_write_is_reused(daily_store, analysis):
     view = server.daily_analysis("2330.TW", "悲觀", now=analysis.created_at)
     assert view.id == analysis.id and view.reused
     daily_store.save.assert_not_called()
+    assert daily_store.daily_rows.call_args.kwargs == {"recheck": True}
+
+
+def test_cache_hit_does_not_read_calibration_or_contact_providers(
+    daily_store, analysis, market, gemini
+):
+    daily_store.daily_rows.return_value = (analysis, None)
+    gemini.reset_mock()
+    market.reset_mock()
+    now = analysis.created_at + timedelta(hours=1)
+    view = server.daily_analysis(" 2330.tw ", "悲觀", now=now)
+    assert view.reused and view.id == analysis.id
+    assert view.quoted_at == analysis.quoted_at and view.price == analysis.price
+    assert view.forecasts[0].focus_price == analysis.forecasts[0].bear
+    assert analysis.forecasts[0].focus_price == analysis.forecasts[0].bull
+    daily_store.daily_rows.assert_called_once_with("2330.TW", now, force_refresh=False)
+    daily_store.ledger.assert_not_called()
+    daily_store.save.assert_not_called()
+    gemini.research.assert_not_called()
+    assert not market.mock_calls
+
+
+def test_force_refresh_uses_previous_day_once(daily_store, analysis, gemini):
+    daily_store.daily_rows.return_value = (None, analysis)
+    gemini.reset_mock()
+    now = analysis.created_at + timedelta(days=1)
+    view = server.daily_analysis(analysis.symbol, "中性", force_refresh=True, now=now)
+    assert not view.reused and view.previous_analysis_id == analysis.id
+    daily_store.daily_rows.assert_called_once_with(analysis.symbol, now, force_refresh=True)
+    gemini.research.assert_called_once()
+    daily_store.save.assert_called_once()
 
 
 def test_us_day_boundary_respects_market_timezone(market, gemini):

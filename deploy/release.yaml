@@ -27,10 +27,7 @@ steps:
   - id: check-main
     name: gcr.io/cloud-builders/git
     entrypoint: bash
-    args:
-      - -ceu
-      - |
-        git ls-remote --exit-code https://github.com/Enuma3lish/tres-viae.git refs/heads/main > /workspace/main-ref
+    args: ['deploy/check-main.sh', '${_REVISION}', 'https://github.com/Enuma3lish/tres-viae.git']
   - id: deploy-and-verify
     name: gcr.io/google.com/cloudsdktool/google-cloud-cli:575.0.1-slim
     entrypoint: python3

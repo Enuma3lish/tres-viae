@@ -216,16 +216,22 @@ def test_daily_index_picks_latest_refresh_and_prior_ignoring_future_and_other_ti
         ["future", analysis.symbol, (today + timedelta(hours=1)).isoformat()],
         ["earlier", analysis.symbol, (today - timedelta(minutes=10)).isoformat()],
     ]
-    store._request.side_effect = [
-        {"values": index},
-        {"valueRanges": [{"values": [a]}, {"values": [b]}]},
-    ]
-    assert store.daily_rows(analysis.symbol, today.astimezone(UTC)) == (analysis, prior)
-    assert store._request.call_args.kwargs["params"]["ranges"] == [
-        "'AnalysisHistory'!A2:U2",
-        "'AnalysisHistory'!A3:U3",
-    ]
-    store._request.side_effect = [{"values": [a[:3]]}, {"valueRanges": [{"values": [b]}]}]
+    store._request.side_effect = [{"values": index}, {"values": [a]}]
+    assert store.daily_rows(analysis.symbol, today.astimezone(UTC)) == (analysis, None)
+    assert store._request.call_args.args[0].endswith("!A2:U2")
+    store._request.side_effect = [{"values": index}, {"values": [b]}]
+    assert store.daily_rows(analysis.symbol, today, force_refresh=True) == (None, prior)
+    assert store._request.call_args.args[0].endswith("!A3:U3")
+    store._request.side_effect = [{"values": [b[:3]]}, {"values": [b]}]
+    assert store.daily_rows(analysis.symbol, today) == (None, prior)
+    # A write recheck only needs to know about today's competing entry.
+    store._request.side_effect = [{"values": [b[:3]]}]
+    assert store.daily_rows(analysis.symbol, today, recheck=True) == (None, None)
+    # A legacy entry from today must not prevent use of yesterday's conclusion.
+    store._request.side_effect = [{"values": index}, {"values": [a[:9]]}, {"values": [b]}]
+    legacy, previous = store.daily_rows(analysis.symbol, today)
+    assert not legacy.has_context and previous == prior
+    store._request.side_effect = [{"values": [a[:3]]}, {"values": [b]}]
     with pytest.raises(ToolError, match="changed"):
         store.daily_rows(analysis.symbol, today)
 
