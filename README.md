@@ -6,7 +6,9 @@
 
 [GitHub 分支保護規則](https://github.com/Enuma3lish/tres-viae/rules/30410278) 只套用於 `main`，禁止刪除分支及強制推送（force push）改寫歷史。有寫入權限的成員仍可直接執行 `git push origin main`，無須建立 Pull Request 或等待審核。若遠端有新提交，請先整合變更再推送。
 
-每次推送到 `main` 都會觸發 [GitHub Actions](https://github.com/Enuma3lish/tres-viae/actions/workflows/release.yml)，即使只修改 README 也會執行。GitHub Actions 以短效憑證啟動 Cloud Build，先檢查程式碼並執行測試。通過後，若該提交仍是 `main` 的最新版本，就以同一個映像更新 Cloud Run 上的 MCP 服務及每日驗證 Job。詳見[發布流程、權限與回復方式](docs/ci-cd.md)。
+**只修改 `README.md` 或 `docs/` 時會略過發布**，不啟動 Cloud Build，也不更新 Cloud Run。若同一次推送包含程式碼、測試、依賴或部署設定變更，[GitHub Actions](https://github.com/Enuma3lish/tres-viae/actions/workflows/release.yml) 會以短效憑證啟動完整流程。
+
+Cloud Build 先檢查程式碼並執行測試。通過後，以同一個映像更新 Cloud Run 上的 MCP 服務及每日驗證 Job。建置期間若有新的文件提交，原本的程式仍會發布。若有更新的程式或部署設定，則由新版接手。詳見[觸發路徑、權限與回復方式](docs/ci-cd.md)。
 
 ## 連線至已部署的 Cloud Run
 
