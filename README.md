@@ -2,9 +2,13 @@
 
 透過 MCP 查詢美股、台灣上市與上櫃股票。分析時產生 7、30、90 個日曆日的悲觀、基準、樂觀目標價。個人或小團隊共用一份 Google 試算表。
 
-## 連線至已部署的 Cloud Run
+## `main` 分支保護與自動部署
 
-推送到 `main` 後，[GitHub Actions](https://github.com/Enuma3lish/tres-viae/actions/workflows/release.yml) 會以短效身分啟動 Cloud Build。測試通過後，以同一映像更新 MCP 服務及每日驗證 Job。詳見[發布流程、權限與回復方式](docs/ci-cd.md)。
+[GitHub 分支保護規則](https://github.com/Enuma3lish/tres-viae/rules/30410278) 只套用於 `main`，禁止刪除分支及強制推送（force push）改寫歷史。有寫入權限的成員仍可直接執行 `git push origin main`，無須建立 Pull Request 或等待審核。若遠端有新提交，請先整合變更再推送。
+
+每次推送到 `main` 都會觸發 [GitHub Actions](https://github.com/Enuma3lish/tres-viae/actions/workflows/release.yml)，即使只修改 README 也會執行。GitHub Actions 以短效憑證啟動 Cloud Build，先檢查程式碼並執行測試。通過後，若該提交仍是 `main` 的最新版本，就以同一個映像更新 Cloud Run 上的 MCP 服務及每日驗證 Job。詳見[發布流程、權限與回復方式](docs/ci-cd.md)。
+
+## 連線至已部署的 Cloud Run
 
 在已設定專用 gcloud 帳號和 `.env` 的電腦上，從專案目錄執行 `bash deploy/cloud.sh proxy`，把本機 MCP 用戶端的 Streamable HTTP URL 設為 `http://127.0.0.1:18080/mcp`。使用完畢按 Ctrl+C。用 `bash deploy/cloud.sh status` 檢查服務和每日驗證結果。
 
