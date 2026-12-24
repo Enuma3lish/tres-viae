@@ -13,7 +13,9 @@ from .indicators import describe_profitability, profitability, support
 from .market import YahooMarket, exchange_zone
 from .models import (
     CONTEXT_VERSION,
-    CONTINUATION_THRESHOLD,
+    DAILY_CONCLUSION_MIN,
+    NEXT_DAY_MIN,
+    PRIORITY_MIN,
     Analysis,
     AnalysisView,
     Forecast,
@@ -50,13 +52,17 @@ def prior_context(
     quoted_day = previous.quoted_at.astimezone(local).date()
     if any(c.split and quoted_day < c.date <= created.date() for c in history.candles):
         return None, "期間發生拆股或併股"
-    if created.date() - day != timedelta(days=1) or score_at(previous, 7) <= CONTINUATION_THRESHOLD:
+    score = score_at(previous, 7)
+    if created.date() - day != timedelta(days=1) or score < NEXT_DAY_MIN:
         return None, ""
-    return {
-        "date": day.isoformat(),
-        "daily_conclusion": daily_text(previous),
-        "next_check": previous.next_check,
-    }, ""
+    context: dict = {"date": day.isoformat(), "next_check": previous.next_check}
+    if score < DAILY_CONCLUSION_MIN:
+        context["risks"] = previous.risks[:1200]
+    else:
+        context["daily_conclusion"] = daily_text(previous)
+        if score >= PRIORITY_MIN:
+            context["review_first"] = True
+    return context, ""
 
 
 def summarize(history: History) -> dict:

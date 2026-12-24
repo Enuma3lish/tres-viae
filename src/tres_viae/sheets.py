@@ -19,7 +19,17 @@ from .calibration import Ledger, State
 from .continuity import score_at
 from .local_google import local_sheets_credentials
 from .market import exchange_zone, symbol_for
-from .models import CONTEXT_VERSION, CONTINUATION_THRESHOLD, Analysis, Personality, Result
+from .models import (
+    CONTEXT_VERSION,
+    DAILY_CONCLUSION_MIN,
+    MIN_PERIOD_SOURCES,
+    NEXT_DAY_MIN,
+    PERIOD_MIN,
+    PRIORITY_MIN,
+    Analysis,
+    Personality,
+    Result,
+)
 
 SCOPE = "https://www.googleapis.com/auth/spreadsheets"
 HEADERS = {
@@ -109,22 +119,43 @@ def row_data(values: list) -> dict:
     return {"values": cells}
 
 
+def confidence_label(score: float) -> str:
+    if score >= PRIORITY_MIN:
+        return "極高"
+    if score >= DAILY_CONCLUSION_MIN:
+        return "高"
+    return "中等" if score >= 70 else "低"
+
+
 def conclusion_note(analysis: Analysis) -> str:
     score = score_at(analysis, 7)
-    decision = "可供隔日及週分析參考" if score > CONTINUATION_THRESHOLD else "未超過門檻，不延續"
-    lines = [f"本日結論｜7 天信心指數 {score:.2f}，{decision}"]
+    if score >= DAILY_CONCLUSION_MIN:
+        decision = "可供隔日及週分析參考"
+        if score >= PRIORITY_MIN:
+            decision += "，優先檢驗"
+    elif score >= NEXT_DAY_MIN:
+        decision = "隔日只檢驗風險與待查條件，不納入週摘要"
+    else:
+        decision = "未達隔日延續門檻"
+    lines = [f"本日結論｜7 天信心指數 {score:.2f}（{confidence_label(score)}），{decision}"]
     for f in analysis.forecasts:
         if f.days == 7:
             continue
         label = "上週" if f.days == 30 else "上月"
         note = f.period_conclusion
         if note:
+            priority = "，優先檢驗" if note.confidence_index >= PRIORITY_MIN else ""
             lines.append(
                 f"{label}結論｜{note.start} 至 {note.end}（{len(note.source_dates)} 筆來源）\n"
-                f"期末 {f.days} 天信心指數 {note.confidence_index:.2f}\n{note.summary}"
+                f"期末 {f.days} 天信心指數 {note.confidence_index:.2f}"
+                f"（{confidence_label(note.confidence_index)}）{priority}\n{note.summary}"
             )
         else:
-            lines.append(f"{label}沒有符合延續條件的結論")
+            unit = "日" if f.days == 30 else "週"
+            lines.append(
+                f"{label}無合格摘要｜需至少 {MIN_PERIOD_SOURCES} 個合格{unit}，"
+                f"期末 {f.days} 天信心指數 ≥ {PERIOD_MIN[f.days]}"
+            )
     return "\n\n".join(lines)
 
 

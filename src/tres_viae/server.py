@@ -112,8 +112,10 @@ def analyze_stock(
 ) -> AnalysisView:
     """Reuse the exchange day's analysis, price, 20/60-session lows and profitability.
 
-    New analyses review eligible prior-day, week and month conclusions (scores > 90)
-    and verified feedback. See period_conclusion on the 30 and 90 day forecasts.
+    A prior-day 7d score >= 75 carries risks and checks, >= 80 carries the conclusion.
+    Weekly summaries need two eligible days and a closing 30d score >= 80.
+    Monthly summaries need two eligible weeks and a closing 90d score >= 85.
+    See period_conclusion on the 30 and 90 day forecasts. Scores >= 90 get reviewed first.
     force_refresh creates another paid forecast. Check quoted_at for freshness. Changing
     personality only changes displayed focus prices on reuse. 悲觀=bear, 中性=base, 樂觀=bull.
     """

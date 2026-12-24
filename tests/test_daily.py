@@ -32,6 +32,7 @@ def test_previous_context_is_bounded_and_confidence_is_recomputed(market, gemini
         "date": analysis.created_at.date().isoformat(),
         "daily_conclusion": original,
         "next_check": analysis.next_check,
+        "review_first": True,
     }
     assert [f.confidence_index for f in day2.forecasts] == [78, 80, 85]
     assert [f.confidence_change for f in day2.forecasts] == [-17, 0, 5]
@@ -48,7 +49,11 @@ def test_previous_context_is_bounded_and_confidence_is_recomputed(market, gemini
         previous=day2,
     )
     assert day3.previous_analysis_id == day2.id
-    assert gemini.research.call_args.args[0]["previous_conclusion"] is None
+    assert gemini.research.call_args.args[0]["previous_conclusion"] == {
+        "date": day2.created_at.date().isoformat(),
+        "risks": day2.risks,
+        "next_check": day2.next_check,
+    }
     assert all(f.confidence_change == 0 for f in day3.forecasts)
     assert gemini.research.call_count == 3
 

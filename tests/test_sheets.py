@@ -8,6 +8,7 @@ from fastmcp.exceptions import ToolError
 from requests import HTTPError
 
 from tres_viae import server
+from tres_viae.calibration import Ledger
 from tres_viae.research import analyze, score
 from tres_viae.sheets import HEADERS, LEGACY_HEADER, Sheets
 
@@ -104,10 +105,18 @@ def test_calendar_rollover_through_mcp_backend_and_sheet_rows(store, market, gem
     sunday = datetime(2026, 5, 31, 6, tzinfo=UTC)
     for s in gemini.research.return_value.scenarios:
         s.fundamentals, s.trend = 95, 90
-    market.price.return_value.quoted_at = sunday
-    previous = analyze(market, gemini, "2330.TW", "中性", now=sunday)
-    store.save(previous)
-    first = values(store._request.call_args.kwargs["requests"][0]["appendCells"]["rows"][0])
+    records, rows = [], []
+    gemini.research.return_value.weekly_conclusion = "前週摘要"
+    for offset in (10, 9, 6, 0):
+        now = sunday - timedelta(days=offset)
+        market.price.return_value.quoted_at = now
+        context = Ledger(records, [], [], [], gemini.model, now).context("2330.TW")
+        previous = analyze(market, gemini, "2330.TW", "中性", now=now, calibration=context)
+        records.append(previous)
+        store.save(previous)
+        rows.append(
+            values(store._request.call_args.kwargs["requests"][0]["appendCells"]["rows"][0])
+        )
     gemini.reset_mock()
     gemini.research.return_value.weekly_conclusion = "週摘要"
     gemini.research.return_value.monthly_conclusion = "月摘要"
@@ -124,7 +133,7 @@ def test_calendar_rollover_through_mcp_backend_and_sheet_rows(store, market, gem
             responses.extend([{"valueRanges": [{"values": rows}, {}, {}, {}]}, index, {}])
         store._request.side_effect = responses
 
-    load([first])
+    load(rows)
     monday = sunday + timedelta(days=1)
     result = server.daily_analysis("2330.TW", now=monday)
     assert not result.reused and result.previous_analysis_id == previous.id
@@ -134,11 +143,11 @@ def test_calendar_rollover_through_mcp_backend_and_sheet_rows(store, market, gem
     assert "週摘要" in note and "月摘要" in note and "期末 90 天信心指數 95.00" in note
     second = values(history["rows"][0])
     assert len(second) == len(HEADERS["AnalysisHistory"]) == 21
-    load([first, second], reuse=True)
+    load([*rows, second], reuse=True)
     hit = server.daily_analysis("2330.TW", now=monday + timedelta(hours=1))
     assert hit.reused and hit.forecasts == result.forecasts
     gemini.research.assert_called_once()
-    load([first, second])
+    load([*rows, second])
     gemini.research.return_value.weekly_conclusion = None
     gemini.research.return_value.monthly_conclusion = None
     later = server.daily_analysis("2330.TW", now=monday + timedelta(days=1))

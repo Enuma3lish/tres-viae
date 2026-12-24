@@ -22,7 +22,12 @@ Period = Literal["5d", "1mo", "3mo", "6mo", "1y", "2y"]
 Personality = Literal["悲觀", "中性", "樂觀"]
 Days = Literal[7, 30, 90]
 HORIZONS = (7, 30, 90)
-CONTINUATION_THRESHOLD = 90
+NEXT_DAY_MIN = 75
+DAILY_CONCLUSION_MIN = 80
+# Closing forecast horizon -> minimum score for the completed week or month.
+PERIOD_MIN = {30: 80, 90: 85}
+MIN_PERIOD_SOURCES = 2
+PRIORITY_MIN = 90
 Price = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 Score = Annotated[int, Field(ge=0, le=100)]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
@@ -144,7 +149,8 @@ class PeriodConclusion(BaseModel):
     start: date
     end: date
     score_analysis_id: UUID
-    confidence_index: float = Field(gt=CONTINUATION_THRESHOLD, le=100)
+    confidence_index: float = Field(ge=min(PERIOD_MIN.values()), le=100)
+    # Existing single-source summaries remain readable in history.
     source_dates: list[date] = Field(min_length=1, max_length=7)
     summary: PeriodText
 
@@ -157,6 +163,8 @@ class PeriodConclusion(BaseModel):
         return self
 
     def matches(self, days: int, on: date) -> bool:
+        if days not in PERIOD_MIN or self.confidence_index < PERIOD_MIN[days]:
+            return False
         if days == 30:
             end = on - timedelta(days=on.weekday() + 1)
             return self.end == end and self.start == end - timedelta(days=6)

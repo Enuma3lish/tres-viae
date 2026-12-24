@@ -7,7 +7,10 @@ from fastmcp.exceptions import ToolError
 
 from .market import exchange_zone
 from .models import (
-    CONTINUATION_THRESHOLD,
+    DAILY_CONCLUSION_MIN,
+    MIN_PERIOD_SOURCES,
+    PERIOD_MIN,
+    PRIORITY_MIN,
     Analysis,
     History,
     PeriodConclusion,
@@ -34,7 +37,12 @@ class Period:
 
     def prompt(self) -> dict:
         """Do not expose scores, targets, ids or historical prompts to the model."""
-        dates = {"start": self.start.isoformat(), "end": self.end.isoformat()}
+        dates: dict[str, str | bool] = {
+            "start": self.start.isoformat(),
+            "end": self.end.isoformat(),
+        }
+        if score_at(self.last, self.days) >= PRIORITY_MIN:
+            dates["review_first"] = True
         if self.saved:
             return {**dates, "summary": self.saved.summary}
         return {**dates, "summarize": {d.isoformat(): s for d, s in self.sources.items()}}
@@ -79,7 +87,9 @@ def calendar_periods(
         if a.has_context and a.currency == history.currency:
             for f in a.forecasts:
                 note = f.period_conclusion
-                if note and note.end < day:
+                # Keep old single-source summaries readable without letting them
+                # mask the first qualifying replacement after the policy change.
+                if note and note.end < day and len(note.source_dates) >= MIN_PERIOD_SOURCES:
                     saved.setdefault((f.days, note.end), note)
 
     daily = {
@@ -91,17 +101,17 @@ def calendar_periods(
     }
 
     def period(start: date, end: date, days: int, sources: dict[date, str | dict]) -> Period | None:
-        if not sources or start < last_split:
+        if len(sources) < MIN_PERIOD_SOURCES or start < last_split:
             return None
         last = next((daily[d] for d in reversed(daily) if start <= d <= end), None)
-        if not last or score_at(last, days) <= CONTINUATION_THRESHOLD:
+        if not last or score_at(last, days) < PERIOD_MIN[days]:
             return None
         note = saved.get((days, end))
         if note and (
             note.start != start
             or note.score_analysis_id != last.id
             or note.confidence_index != score_at(last, days)
-            or note.source_dates != list(sources)
+            or not set(note.source_dates).issubset(sources)
         ):
             return None
         return Period(start, end, days, last, sources, note)
@@ -111,7 +121,7 @@ def calendar_periods(
         sources = {
             d: daily_text(a)
             for d, a in daily.items()
-            if start <= d <= end and score_at(a, 7) > CONTINUATION_THRESHOLD
+            if start <= d <= end and score_at(a, 7) >= DAILY_CONCLUSION_MIN
         }
         return period(start, end, 30, sources)
 
