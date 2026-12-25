@@ -1,10 +1,15 @@
 ---
 project: Tres Viae (三種可能，一個決策) — Frontend Web Application
 doc_type: Unified Frontend Specification & Development Recommendations (Single Source of Truth, Human & AI Readable)
-version: 1.4.3
+version: 1.4.4
 created_at: 2026-12-24 22:35:19 +08:00
-last_updated_at: 2026-12-25 10:34:20 +08:00
-revision_category: "[開發功能] + [開發建議] 同步文件管理（Git 純文件分支）"
+last_updated_at: 2026-12-25 10:46:09 +08:00
+revision_category: "[開發規範] + [開發功能] + [開發建議] 前端專屬同步文件管理"
+tracking_scope: FRONTEND_ONLY
+excluded_scope:
+  - Backend Python source (src/, tests/, pyproject.toml)
+  - MCP Server / Gemini backend prompts & calibration logic
+  - Cloud Run / Cloud Build / deploy/ / Dockerfile / Google Sheets backend
 git_branch: FRONTEND_SPEC
 git_doc_path: docs/FRONTEND_SPEC.md
 single_file_policy: true
@@ -21,12 +26,16 @@ backend_reference: tres-viae-main/tres-viae-main/README.md
 ---
 
 <!-- [REVISION HEADER TIMESTAMP] -->
-> **修正開始時間戳記**：`2026-12-25 10:34:20 +08:00`
-> **本次標示類型**：`[開發功能]` 現行前端完整規格 ＋ `[開發建議]` 待新增功能與優化建議（**單一文件同步管理，不另行散落建立其他 .md 檔**）
-> **文件管理與 Git 提交規範（供團隊成員與 AI 共同遵守）**：
-> 1. 本檔案為本專案前端之**唯一正式文件（Single Source of Truth）**，同時承載「**Part A：開發功能規格**」與「**Part B：開發建議與待新增功能**」，禁止另建分散之 `BACKLOG.md`、`TODO.md` 或零散規格檔。
-> 2. 往後每次修正（不論新增開發功能或新增開發建議），皆須**直接更新同一份檔案**，並於**檔案開頭與檔案結尾同步更新時間戳記**，同時在 **Part C 修訂歷程** 明確標示該次修正時間與屬性（`[開發功能]` 或 `[開發建議]`）。
-> 3. **Git 純文件分支規範**：提交開發建議至開發者倉庫（`Enuma3lish/tres-viae`）時，一律使用分支 **`FRONTEND_SPEC`**，且僅更新並提交 **`docs/FRONTEND_SPEC.md`**，嚴禁更動或提交任何程式碼檔案，亦嚴禁於文件或 Git 設定中寫入任何帳號密碼等機密資訊。
+> **修正開始時間戳記**：`2026-12-25 10:46:09 +08:00`
+> **本次標示類型**：`[開發規範]` 前端專屬追蹤邊界防衝突規則 ＋ `[開發功能]` 現行前端規格 ＋ `[開發建議]` 待辦管理（**單一文件同步管理，不另行散落建立其他 .md 檔**）
+> **文件管理、前後端隔離與 Git 提交規範（供團隊協作者與 AI 強制遵守）**：
+> 1. **唯一前端追蹤檔案（Single Source of Truth）**：本檔案 `docs/FRONTEND_SPEC.md` 為本專案**前端專屬**之唯一正式文件，同時承載「**Part A：前端開發功能規格**」、「**Part B：前端開發建議與待新增功能**」與「**Part C：前端修訂歷程**」，嚴禁另建分散之前端 `BACKLOG.md`、`TODO.md` 或 `CHANGELOG.md`。
+> 2. **嚴格前後端邊界隔離（防止功能追蹤衝突）**：
+>    - **【強制納入 IN SCOPE】**：僅追蹤**前端頁面 UI/UX、元件、樣式、RWD、互動流程、圖表呈現與前端業務邏輯（狀態、演算、篩選、資料映射）**之新增、修正與開發建議。
+>    - **【明確排除 OUT OF SCOPE】**：**嚴禁將後端開發與修訂寫入本檔案**（包含 Python `src/`、`tests/`、MCP 伺服器內部邏輯、Google Sheets 後端快取、信心校準演算法、Cloud Run / Cloud Build / `deploy/` / `Dockerfile` 等）。後端修訂請維持於後端既有文件獨立管理，切勿修改本檔，避免前後端追蹤紀錄與 Git 合併發生衝突。
+>    - **【前後端介面交界原則】**：若後端 API / MCP 回傳格式變更而連帶影響前端，本檔**僅記錄前端對應之型別與顯示調整**，不記錄後端實作細節。
+> 3. **頭尾雙重時間戳記強制規範**：每次修改本檔案時，必須同步更新**檔案開頭**與**檔案結尾**之台北時間戳記（`YYYY-MM-DD HH:MM:SS +08:00`），並於 **Part C** 追加時間戳記、類別標記（`[開發功能]` / `[頁面修正]` / `[業務邏輯修正]` / `[開發建議]` / `[開發規範]`）與影響檔案摘要。
+> 4. **Git 純文件分支規範**：僅提交前端開發建議而不更動程式碼時，一律於 **`FRONTEND_SPEC`** 分支只更新並提交 **`docs/FRONTEND_SPEC.md`**，嚴禁更動或提交程式碼，亦嚴禁於任何檔案寫入帳號密碼或 Token 等機密資訊。
 
 # Tres Viae（三種可能，一個決策）前端開發規格書與開發建議管理
 
@@ -257,10 +266,12 @@ frontend/
 | `2026-12-24 22:38:44` | `[開發功能]`＋`[開發建議]` | 整併開發規格書與開發建議至唯一檔案 `frontend/FRONTEND_SPEC.md`、移除分散之 `BACKLOG.md`，並建立頭尾時間戳記與同步文件管理機制。 |
 | `2026-12-24 23:06:09` | `[開發建議]` | 建立 Git 純文件分支 `FRONTEND_SPEC`，將本規格與開發建議同步至 `docs/FRONTEND_SPEC.md` 以供開發者審閱（不動任何程式碼）。 |
 | `2026-12-25 10:34:20` | `[開發建議]` | 取得 `Enuma3lish/tres-viae` 寫入權限後，基於最新 `main` 重建純文件分支 `FRONTEND_SPEC` 並直接推送 `docs/FRONTEND_SPEC.md` 至開發者倉庫。 |
+| `2026-12-25 10:46:09` | `[開發規範]` | 明訂本文件為「**僅限前端（FRONTEND_ONLY）**」專屬追蹤文件，明確排除後端開發與修訂（`src/`、`tests/`、MCP、deploy/、後端快取與校準），建立前後端邊界隔離規範以杜絕追蹤衝突。 |
 
 ---
 
 <!-- [REVISION FOOTER TIMESTAMP] -->
-> **修正結尾時間戳記**：`2026-12-25 10:34:20 +08:00`
-> **本版文件屬性**：`[開發功能]` 現行系統完整規格 ＋ `[開發建議]` 待新增功能 #001（已同步至 Git 純文件分支 `FRONTEND_SPEC`）
+> **修正結尾時間戳記**：`2026-12-25 10:46:09 +08:00`
+> **本版文件屬性**：`[開發規範]` 前端專屬防衝突邊界 ＋ `[開發功能]` 現行系統前端完整規格 ＋ `[開發建議]` 待新增功能 #001
+> **追蹤範圍聲明**：本檔案 `docs/FRONTEND_SPEC.md` **僅追蹤前端頁面與前端業務邏輯修訂，嚴禁寫入後端修訂紀錄**（後端請獨立維護於既有後端文件），以避免前後端功能追蹤衝突。
 > **單一來源確認**：本檔案為目前唯一有效之前端開發與建議文件（本機 `frontend/FRONTEND_SPEC.md` 與 Git 分支 `FRONTEND_SPEC` 之 `docs/FRONTEND_SPEC.md` 同步一致），未另行散落其他待辦或規格檔案。後續協作與 AI 讀取／更新時請一律於本檔案同步維護，並更新開頭與結尾時間戳記。
